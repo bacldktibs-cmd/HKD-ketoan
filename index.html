@@ -1624,6 +1624,74 @@ window.adminGrantPro=function(uid,days){
   syncUser(x); // per-record write
   aAddLog('grant_pro',{phone:x?.phone,days});toast('Đã cấp Pro '+days+' ngày');_grantId=null;render();
 };
+// ── Admin: Xóa user ──
+window.adminDeleteUser=function(uid){
+  if(!confirm('Xóa user này? Dữ liệu giao dịch cũng bị xóa.'))return;
+  const users=aU();
+  const u=users.find(i=>i.id===uid);
+  if(!u){toast('Không tìm thấy user','wn');return;}
+  const filtered=users.filter(i=>i.id!==uid);
+  localStorage.setItem('tt152_users',JSON.stringify(filtered));
+  // Xóa khỏi Firebase
+  fbDel('users',uid);
+  // Xóa tx_history của user này
+  const hist=JSON.parse(localStorage.getItem('tt152_tx_history')||'[]');
+  const newHist=hist.filter(t=>t.userId!==uid);
+  localStorage.setItem('tt152_tx_history',JSON.stringify(newHist));
+  fbDel('userdata',uid);
+  // Xóa activity
+  const act=JSON.parse(localStorage.getItem('tt152_activity')||'{}');
+  delete act[uid];
+  localStorage.setItem('tt152_activity',JSON.stringify(act));
+  fbDel('activity',uid);
+  aAddLog('delete_user',{phone:u.phone});
+  toast('Đã xóa user '+u.phone);
+  _adminDetail=null;
+  render();
+};
+
+// ── Admin: Sửa thông tin user ──
+window.adminEditUser=function(uid){
+  const users=aU();
+  const u=users.find(i=>i.id===uid);
+  if(!u){toast('Không tìm thấy user','wn');return;}
+  const newPhone=document.getElementById('eu-phone')?.value?.trim();
+  const newName=document.getElementById('eu-name')?.value?.trim();
+  const newNote=document.getElementById('eu-note')?.value?.trim();
+  if(!newPhone){toast('SĐT không được trống','wn');return;}
+  // Kiểm tra trùng SĐT
+  if(newPhone!==u.phone && users.find(i=>i.phone===newPhone && i.id!==uid)){
+    toast('SĐT này đã tồn tại','wn');return;
+  }
+  u.phone=newPhone;
+  u.business_name=newName||u.business_name;
+  u.admin_note=newNote||'';
+  u.updatedAt=new Date().toISOString();
+  localStorage.setItem('tt152_users',JSON.stringify(users));
+  syncUser(u);
+  aAddLog('edit_user',{phone:u.phone});
+  toast('Đã cập nhật user');
+  render();
+};
+
+// ── Admin: Xóa TẤT CẢ giao dịch của 1 user ──
+window.adminClearUserTx=function(uid){
+  const users=aU();
+  const u=users.find(i=>i.id===uid);
+  if(!confirm('Xóa toàn bộ GD của '+( u?.phone||uid)+'?'))return;
+  const hist=JSON.parse(localStorage.getItem('tt152_tx_history')||'[]');
+  const newHist=hist.filter(t=>t.userId!==uid);
+  localStorage.setItem('tt152_tx_history',JSON.stringify(newHist));
+  fbDel('userdata',uid);
+  // Reset activity
+  const act=JSON.parse(localStorage.getItem('tt152_activity')||'{}');
+  if(act[uid])act[uid].tx=0;
+  localStorage.setItem('tt152_activity',JSON.stringify(act));
+  aAddLog('clear_tx',{phone:u?.phone});
+  toast('Đã xóa GD của '+( u?.phone||uid));
+  render();
+};
+
 window.adminRevokePro=function(uid){
   const users=aU();const x=users.find(i=>i.id===uid);
   if(x){x.status='free';x.free_exports=3;delete x.proExpiry;delete x.proDays}
@@ -1776,19 +1844,254 @@ function renderAdminDash(){
 }
 
 function renderAdminUsers(){
-  const users=aU().filter(u=>u.role!=='admin'),act=aA();
-  if(_adminDetail){const u=users.find(i=>i.id===_adminDetail);if(!u){_adminDetail=null;return renderAdminUsers()}
-    const a=act[u.id]||{tx:0,export:0,login:0,last:''};const txs=aTX().filter(t=>t.userId===u.id).slice(0,15);
-    return'<button onclick="_adminDetail=null;render()" style="font-size:16px;margin-bottom:12px">← '+u.phone+'</button>'
-    +'<div class="card"><table style="width:100%;font-size:13px;line-height:2"><tr><td style="color:var(--t3);width:90px">SĐT</td><td style="font-weight:600">'+u.phone+'</td></tr><tr><td style="color:var(--t3)">Tên</td><td>'+(u.business_name||'—')+'</td></tr><tr><td style="color:var(--t3)">Trạng thái</td><td><span style="padding:2px 8px;border-radius:99px;font-size:10px;font-weight:600;background:'+(u.status==='pro'?'var(--gl);color:var(--g)':'#f1f5f9;color:#64748b')+'">'+(u.status||'free').toUpperCase()+'</span>'+(u.proExpiry?' <span style="font-size:11px;color:var(--t3)">hết hạn '+_fd(u.proExpiry)+'</span>':'')+'</td></tr><tr><td style="color:var(--t3)">Gói Pro</td><td>'+(u.proDays?u.proDays+' ngày':'—')+'</td></tr><tr><td style="color:var(--t3)">Mật khẩu</td><td style="font-family:monospace;color:var(--r);font-weight:600">'+(u.password||'—')+'</td></tr><tr><td style="color:var(--t3)">GD/Export</td><td>'+(a.tx||0)+' / '+(a.export||0)+'</td></tr></table></div>'
-    +'<div class="card"><div style="display:flex;gap:8px;flex-wrap:wrap">'+(u.status!=='pro'?'<button onclick="_grantId=\''+u.id+'\';render()" style="padding:8px 14px;background:var(--g);color:#fff;border-radius:8px;font-weight:600;font-size:12px">⭐ Cấp Pro</button>':'<button onclick="adminRevokePro(\''+u.id+'\')" style="padding:8px 14px;background:var(--r);color:#fff;border-radius:8px;font-weight:600;font-size:12px">Hủy Pro</button>')+'<button onclick="adminResetPwd(\''+u.id+'\')" style="padding:8px 14px;background:var(--p);color:#fff;border-radius:8px;font-weight:600;font-size:12px">🔑 Đổi MK</button></div></div>'
-    +(txs.length?'<div class="card"><div style="font-weight:700;margin-bottom:8px">📜 GD gần nhất</div>'+txs.map(t=>{const k=_KIND[t.kind]||{l:'?',c:'#888',bg:'#eee',ic:'•'};return'<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--g2)"><span style="width:24px;height:24px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:12px;background:'+k.bg+';color:'+k.c+'">'+k.ic+'</span><div style="flex:1;font-size:12px">'+(t.itemName||k.l)+'<div style="font-size:10px;color:var(--t3)">'+_fd(t.date)+'</div></div><div style="font-size:13px;font-weight:600;color:'+k.c+'">'+_fs(t.amount)+'</div></div>'}).join('')+'</div>':'')
+  const users=aU().filter(u=>u.role!=='admin');
+  const act=aA();
+  const txHist=JSON.parse(localStorage.getItem('tt152_tx_history')||'[]');
+
+  // ── CHI TIẾT 1 USER ──
+  if(_adminDetail){
+    const u=users.find(i=>i.id===_adminDetail);
+    if(!u){_adminDetail=null;return renderAdminUsers();}
+    const a=act[u.id]||{tx:0,export:0,login:0,last:''};
+
+    // Tổng hợp DT/CP từ tx_history (không hiện chi tiết)
+    const uTxs=txHist.filter(t=>t.userId===u.id);
+    const sumK=(kind)=>uTxs.filter(t=>t.kind===kind).reduce((s,t)=>s+(t.amount||0),0);
+    const rev   = sumK('revenue')+sumK('inventory_out');
+    const exp   = sumK('expense')+sumK('inventory_in')+sumK('tax');
+    const profit= rev-exp;
+
+    // Hoạt động theo ngày (7 ngày gần nhất)
+    const dayAct={};
+    uTxs.forEach(t=>{
+      const d=(t.dateStr||t.date||'').slice(0,10);
+      if(d)dayAct[d]=(dayAct[d]||0)+1;
+    });
+    const days=Object.keys(dayAct).sort().slice(-7);
+
+    let h='';
+    h+='<button onclick="_adminDetail=null;render()" style="display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;margin-bottom:14px;color:var(--p)">← Danh sách users</button>';
+
+    // Thông tin HKD
+    h+='<div class="card" style="margin-bottom:10px">';
+    h+='<div style="font-size:15px;font-weight:700;margin-bottom:12px">👤 Thông tin HKD</div>';
+    h+='<table style="width:100%;font-size:13px;line-height:2">';
+    h+='<tr><td style="color:var(--t3);width:100px">SĐT</td><td style="font-weight:600">'+u.phone+'</td></tr>';
+    h+='<tr><td style="color:var(--t3)">Tên HKD</td><td>'+(u.business_name||'—')+'</td></tr>';
+    h+='<tr><td style="color:var(--t3)">Trạng thái</td><td>';
+    h+='<span style="padding:2px 10px;border-radius:99px;font-size:11px;font-weight:700;background:'+(u.status==='pro'?'var(--gl);color:var(--g)':'#f1f5f9;color:#64748b')+'">'+(u.status||'free').toUpperCase()+'</span>';
+    if(u.proExpiry)h+=' <span style="font-size:11px;color:var(--t3)">hết '+_fd(u.proExpiry)+'</span>';
+    h+='</td></tr>';
+    h+='<tr><td style="color:var(--t3)">GD/Export</td><td style="font-weight:600">'+(a.tx||0)+' / '+(a.export||0)+'</td></tr>';
+    h+='<tr><td style="color:var(--t3)">Hoạt động cuối</td><td style="color:var(--t3)">'+(a.last?_fd(a.last):'—')+'</td></tr>';
+    if(u.admin_note)h+='<tr><td style="color:var(--t3)">Ghi chú</td><td style="color:var(--o)">'+u.admin_note+'</td></tr>';
+    h+='</table></div>';
+
+    // Tổng hợp doanh thu / chi phí
+    h+='<div class="card" style="margin-bottom:10px">';
+    h+='<div style="font-size:15px;font-weight:700;margin-bottom:12px">📊 Tổng hợp tài chính</div>';
+    h+='<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px">';
+    h+='<div style="text-align:center;padding:10px 6px;background:var(--gl);border-radius:var(--rad)"><div style="font-size:10px;color:var(--g);font-weight:700;margin-bottom:3px">DOANH THU</div><div style="font-size:14px;font-weight:800;color:var(--g)">'+_fv(rev)+'</div></div>';
+    h+='<div style="text-align:center;padding:10px 6px;background:var(--rl);border-radius:var(--rad)"><div style="font-size:10px;color:var(--r);font-weight:700;margin-bottom:3px">CHI PHÍ</div><div style="font-size:14px;font-weight:800;color:var(--r)">'+_fv(exp)+'</div></div>';
+    h+='<div style="text-align:center;padding:10px 6px;background:'+(profit>=0?'var(--gl)':'var(--rl)')+';border-radius:var(--rad)"><div style="font-size:10px;color:'+(profit>=0?'var(--g)':'var(--r)')+';font-weight:700;margin-bottom:3px">LỢI NHUẬN</div><div style="font-size:14px;font-weight:800;color:'+(profit>=0?'var(--g)':'var(--r)')+'">'+_fv(profit)+'</div></div>';
+    h+='</div>';
+    h+='<div style="font-size:12px;color:var(--t2)">Tổng giao dịch: <b>'+uTxs.length+'</b> · Tổng nhập lần: <b>'+(a.tx||0)+'</b></div>';
+    h+='</div>';
+
+    // Hoạt động theo ngày (7 ngày gần nhất - CHỈ SỐ LẦN, không chi tiết)
+    if(days.length){
+      const maxD=Math.max(...days.map(d=>dayAct[d]),1);
+      h+='<div class="card" style="margin-bottom:10px">';
+      h+='<div style="font-size:14px;font-weight:700;margin-bottom:10px">📅 Hoạt động 7 ngày gần nhất</div>';
+      h+='<div style="display:flex;gap:4px;align-items:flex-end;height:60px;margin-bottom:4px">';
+      days.forEach(d=>{
+        const n=dayAct[d];
+        h+='<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:2px">';
+        h+='<div style="font-size:9px;color:var(--p);font-weight:700">'+n+'</div>';
+        h+='<div style="width:100%;background:var(--p);border-radius:2px 2px 0 0;height:'+Math.max(4,Math.round(n/maxD*50))+'px"></div>';
+        h+='</div>';
+      });
+      h+='</div>';
+      h+='<div style="display:flex;gap:4px">';
+      days.forEach(d=>{h+='<div style="flex:1;text-align:center;font-size:8px;color:var(--t3)">'+d.slice(5)+'</div>';});
+      h+='</div></div>';
+    }
+
+    // FORM SỬA THÔNG TIN
+    h+='<div class="card" style="margin-bottom:10px">';
+    h+='<div style="font-size:14px;font-weight:700;margin-bottom:12px">✏️ Sửa thông tin</div>';
+    h+='<div style="margin-bottom:10px"><label style="font-size:12px;color:var(--t2);display:block;margin-bottom:4px">Số điện thoại</label>';
+    h+='<input id="eu-phone" value="'+u.phone+'" style="width:100%;padding:9px 12px;border:1.5px solid var(--bd);border-radius:var(--rad);font-size:13px"></div>';
+    h+='<div style="margin-bottom:10px"><label style="font-size:12px;color:var(--t2);display:block;margin-bottom:4px">Tên HKD / Cá nhân KD</label>';
+    h+='<input id="eu-name" value="'+(u.business_name||'')+'" style="width:100%;padding:9px 12px;border:1.5px solid var(--bd);border-radius:var(--rad);font-size:13px"></div>';
+    h+='<div style="margin-bottom:12px"><label style="font-size:12px;color:var(--t2);display:block;margin-bottom:4px">Ghi chú nội bộ (admin)</label>';
+    h+='<input id="eu-note" value="'+(u.admin_note||'')+'" placeholder="VD: Khách VIP, chú ý thanh toán..." style="width:100%;padding:9px 12px;border:1.5px solid var(--bd);border-radius:var(--rad);font-size:13px"></div>';
+    h+='<button onclick="adminEditUser(\''+u.id+'\')" style="width:100%;padding:11px;background:var(--p);color:#fff;border-radius:var(--rad);font-size:13px;font-weight:700">💾 Lưu thay đổi</button>';
+    h+='</div>';
+
+    // ACTIONS: Pro / MK / Xóa
+    h+='<div class="card" style="margin-bottom:10px">';
+    h+='<div style="font-size:14px;font-weight:700;margin-bottom:12px">⚡ Thao tác</div>';
+    h+='<div style="display:flex;gap:8px;flex-wrap:wrap">';
+    if(u.status!=='pro')
+      h+='<button onclick="_grantId=\''+u.id+'\';render()" style="padding:9px 14px;background:var(--g);color:#fff;border-radius:var(--rad);font-weight:700;font-size:12px">⭐ Cấp Pro</button>';
+    else
+      h+='<button onclick="adminRevokePro(\''+u.id+'\')" style="padding:9px 14px;background:var(--o);color:#fff;border-radius:var(--rad);font-weight:700;font-size:12px">⏸ Hủy Pro</button>';
+    h+='<button onclick="adminResetPwd(\''+u.id+'\')" style="padding:9px 14px;background:var(--b);color:#fff;border-radius:var(--rad);font-weight:700;font-size:12px">🔑 Đổi MK</button>';
+    h+='<button onclick="adminClearUserTx(\''+u.id+'\')" style="padding:9px 14px;background:var(--o);color:#fff;border-radius:var(--rad);font-weight:700;font-size:12px">🗑 Xóa GD</button>';
+    h+='<button onclick="adminDeleteUser(\''+u.id+'\')" style="padding:9px 14px;background:var(--r);color:#fff;border-radius:var(--rad);font-weight:700;font-size:12px">❌ Xóa User</button>';
+    h+='</div></div>';
+
+    return h;
   }
-  return'<div style="font-size:16px;font-weight:700;margin-bottom:12px">👥 Users ('+users.length+')</div>'+users.map(u=>{const a=act[u.id]||{tx:0};return'<div class="card" onclick="_adminDetail=\''+u.id+'\';render()" style="cursor:pointer"><div style="display:flex;justify-content:space-between;align-items:center"><div><span style="font-weight:600">'+u.phone+'</span> <span style="padding:2px 8px;border-radius:99px;font-size:10px;font-weight:600;background:'+(u.status==='pro'?'var(--gl);color:var(--g)':'#f1f5f9;color:#64748b')+'">'+(u.status||'free').toUpperCase()+'</span><div style="font-size:11px;color:var(--t3)">'+(u.business_name||'—')+' · '+(a.tx||0)+' GD</div></div><div onclick="event.stopPropagation()">'+(u.status!=='pro'?'<button onclick="_grantId=\''+u.id+'\';render()" style="padding:6px 10px;background:var(--g);color:#fff;border-radius:6px;font-size:11px;font-weight:600">⭐</button>':'')+'</div></div></div>'}).join('')}
 
-function renderAdminOrders(){const orders=aO(),users=aU();const pl={'1month':'1th','3months':'3th','12months':'12th'};return'<div style="font-size:16px;font-weight:700;margin-bottom:12px">📋 Đơn hàng ('+orders.length+')</div>'+(orders.length?orders.map(o=>{const u=users.find(i=>i.id===o.userId);return'<div class="card"><div style="display:flex;justify-content:space-between"><span style="font-weight:600">'+(u?.phone||'?')+' · '+(pl[o.plan]||o.plan)+'</span><span style="padding:2px 8px;border-radius:99px;font-size:10px;font-weight:600;background:'+(o.status==='paid'?'var(--gl);color:var(--g)':o.status==='pending'?'var(--ol);color:var(--o)':'var(--rl);color:var(--r)')+'">'+(o.status||'')+'</span></div><div style="font-size:12px;color:var(--t3)">'+_fv(o.amount)+' · '+_fd(o.date)+'</div>'+(o.status==='pending'?'<div style="display:flex;gap:8px;margin-top:8px"><button onclick="adminApproveOrder(\''+o.id+'\')" style="padding:6px 12px;background:var(--g);color:#fff;border-radius:6px;font-size:12px;font-weight:600">✓ Duyệt</button><button onclick="adminRejectOrder(\''+o.id+'\')" style="padding:6px 12px;background:var(--r);color:#fff;border-radius:6px;font-size:12px;font-weight:600">✗ Từ chối</button></div>':'')+'</div>'}).join(''):'<div style="text-align:center;padding:40px;color:var(--t3)">Chưa có</div>')}
+  // ── DANH SÁCH USERS ──
+  // Search/filter
+  const qVal=document.getElementById('uSearch')?.value?.toLowerCase()||window._uSearch||'';
+  const fVal=document.getElementById('uFilter')?.value||window._uFilter||'all';
+  window._uSearch=qVal; window._uFilter=fVal;
 
-function renderAdminTx(){const txs=aTX();const byU={};txs.forEach(t=>{if(!byU[t.userId])byU[t.userId]={ph:t.userPhone||'?',cnt:0,rev:0};byU[t.userId].cnt++;if(t.kind==='revenue')byU[t.userId].rev+=t.amount||0});return'<div style="font-size:16px;font-weight:700;margin-bottom:12px">📜 Giao dịch ('+txs.length+')</div><div class="card"><div style="font-weight:600;margin-bottom:8px">Theo user</div>'+Object.entries(byU).map(([,d])=>'<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--g2);font-size:12px"><div>'+d.ph+'</div><div>'+d.cnt+' GD · DT:'+_fs(d.rev)+'</div></div>').join('')+'</div><div style="font-weight:600;margin-bottom:8px">Gần nhất</div>'+txs.slice(0,30).map(t=>{const k=_KIND[t.kind]||{l:'?',c:'#888',bg:'#eee',ic:'•'};return'<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--g2)"><span style="width:24px;height:24px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:12px;background:'+k.bg+';color:'+k.c+'">'+k.ic+'</span><div style="flex:1;min-width:0;font-size:12px"><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+(t.itemName||k.l)+'</div><div style="font-size:10px;color:var(--t3)">'+(t.userPhone||'?')+' · '+_fd(t.date)+'</div></div><div style="font-size:13px;font-weight:600;color:'+k.c+'">'+_fs(t.amount)+'</div></div>'}).join('')}
+  let list=users;
+  if(qVal) list=list.filter(u=>(u.phone||'').includes(qVal)||(u.business_name||'').toLowerCase().includes(qVal));
+  if(fVal==='pro') list=list.filter(u=>u.status==='pro');
+  if(fVal==='free') list=list.filter(u=>u.status!=='pro');
+  if(fVal==='active') list=list.filter(u=>{const a=act[u.id];return a&&a.last&&new Date(a.last)>new Date(Date.now()-7*86400000);});
+
+  let h='';
+  h+='<div style="font-size:16px;font-weight:700;margin-bottom:12px">👥 Users ('+users.length+')</div>';
+
+  // Search + filter bar
+  h+='<div style="display:flex;gap:6px;margin-bottom:10px">';
+  h+='<input id="uSearch" placeholder="🔍 SĐT hoặc tên..." value="'+qVal+'" oninput="window._uSearch=this.value;render()" style="flex:1;padding:9px 12px;border:1.5px solid var(--bd);border-radius:var(--rad);font-size:13px">';
+  h+='<select id="uFilter" onchange="window._uFilter=this.value;render()" style="padding:9px 10px;border:1.5px solid var(--bd);border-radius:var(--rad);font-size:12px">';
+  h+='<option value="all"'+(fVal==='all'?' selected':'')+'>Tất cả</option>';
+  h+='<option value="pro"'+(fVal==='pro'?' selected':'')+'>Pro</option>';
+  h+='<option value="free"'+(fVal==='free'?' selected':'')+'>Free</option>';
+  h+='<option value="active"'+(fVal==='active'?' selected':'')+'>7 ngày HĐ</option>';
+  h+='</select></div>';
+
+  if(!list.length){
+    h+='<div style="text-align:center;padding:40px;color:var(--t3)">Không tìm thấy user</div>';
+    return h;
+  }
+
+  // User cards — CHỈ HIỆN SỐ LẦN HOẠT ĐỘNG, không chi tiết GD
+  list.forEach(u=>{
+    const a=act[u.id]||{tx:0,export:0,last:''};
+    const uTx=txHist.filter(t=>t.userId===u.id);
+    const rev=uTx.filter(t=>t.kind==='revenue'||t.kind==='inventory_out').reduce((s,t)=>s+(t.amount||0),0);
+    const exp=uTx.filter(t=>t.kind==='expense'||t.kind==='inventory_in'||t.kind==='tax').reduce((s,t)=>s+(t.amount||0),0);
+    const isActive=a.last&&new Date(a.last)>new Date(Date.now()-7*86400000);
+
+    h+='<div class="card" style="margin-bottom:8px;cursor:pointer" onclick="_adminDetail=\''+u.id+'\';render()">';
+    h+='<div style="display:flex;justify-content:space-between;align-items:flex-start">';
+    // Left: thông tin
+    h+='<div style="flex:1;min-width:0">';
+    h+='<div style="display:flex;align-items:center;gap:6px;margin-bottom:3px">';
+    h+='<span style="font-weight:700;font-size:14px">'+u.phone+'</span>';
+    h+='<span style="padding:1px 8px;border-radius:99px;font-size:10px;font-weight:700;background:'+(u.status==='pro'?'var(--gl);color:var(--g)':'#f1f5f9;color:#94A3B8')+'">'+(u.status||'free').toUpperCase()+'</span>';
+    if(isActive)h+='<span style="font-size:9px;padding:1px 6px;border-radius:99px;background:#dbeafe;color:#1d4ed8">●&nbsp;7 ngày</span>';
+    h+='</div>';
+    h+='<div style="font-size:12px;color:var(--t2);margin-bottom:4px">'+(u.business_name||'Chưa cập nhật tên')+'</div>';
+    // Activity summary — CHỈ SỐ, không chi tiết
+    h+='<div style="display:flex;gap:10px;font-size:11px;color:var(--t3)">';
+    h+='<span>GD: <b style="color:var(--p)">'+(a.tx||0)+'</b></span>';
+    h+='<span>DT: <b style="color:var(--g)">'+_fv(rev)+'</b></span>';
+    h+='<span>CP: <b style="color:var(--r)">'+_fv(exp)+'</b></span>';
+    h+='</div>';
+    if(a.last)h+='<div style="font-size:10px;color:var(--t3);margin-top:2px">HĐ cuối: '+_fd(a.last)+'</div>';
+    h+='</div>';
+    // Right: quick action
+    h+='<div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end;flex-shrink:0;margin-left:8px" onclick="event.stopPropagation()">';
+    if(u.status!=='pro')
+      h+='<button onclick="_grantId=\''+u.id+'\';render()" style="padding:5px 10px;background:var(--g);color:#fff;border-radius:6px;font-size:11px;font-weight:700">⭐ Pro</button>';
+    h+='<span style="font-size:10px;color:var(--t3)">→ Chi tiết</span>';
+    h+='</div>';
+    h+='</div></div>';
+  });
+
+  h+='<div style="text-align:center;font-size:12px;color:var(--t3);padding:12px">Hiển thị '+list.length+'/'+users.length+' users</div>';
+  return h;
+}
+
+function renderAdminTx(){
+  const txs=aTX();
+  const users=aU().filter(u=>u.role!=='admin');
+
+  // Tổng hợp theo HKD (userId)
+  const byU={};
+  txs.forEach(t=>{
+    const uid=t.userId||'?';
+    if(!byU[uid]) byU[uid]={
+      ph:t.userPhone||'?', name:t.userName||'',
+      rev:0, exp:0, invIn:0, taxPaid:0,
+      cnt:0, lastDate:''
+    };
+    const d=byU[uid];
+    d.cnt++;
+    if(t.kind==='revenue'||t.kind==='inventory_out') d.rev+=t.amount||0;
+    else if(t.kind==='expense') d.exp+=t.amount||0;
+    else if(t.kind==='inventory_in') d.invIn+=t.amount||0;
+    else if(t.kind==='tax') d.taxPaid+=t.amount||0;
+    const dt=(t.dateStr||t.date||'').slice(0,10);
+    if(dt>d.lastDate) d.lastDate=dt;
+  });
+
+  const list=Object.entries(byU).sort((a,b)=>b[1].rev-a[1].rev);
+  const totalRev=list.reduce((s,[,d])=>s+d.rev,0);
+  const totalExp=list.reduce((s,[,d])=>s+d.exp+d.invIn,0);
+
+  let h='';
+  h+='<div style="font-size:16px;font-weight:700;margin-bottom:12px">📊 Tổng hợp DT/CP theo HKD</div>';
+
+  // Tổng quan
+  h+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">';
+  h+='<div class="stat" style="background:var(--gl)"><div class="lbl" style="color:var(--g)">Tổng DT các HKD</div><div class="val" style="color:var(--g)">'+_fv(totalRev)+'</div></div>';
+  h+='<div class="stat" style="background:var(--rl)"><div class="lbl" style="color:var(--r)">Tổng CP các HKD</div><div class="val" style="color:var(--r)">'+_fv(totalExp)+'</div></div>';
+  h+='</div>';
+
+  if(!list.length){
+    h+='<div style="text-align:center;padding:40px;color:var(--t3)">Chưa có dữ liệu giao dịch</div>';
+    return h;
+  }
+
+  // Bảng tổng hợp theo HKD
+  h+='<div class="card">';
+  h+='<div style="font-weight:700;font-size:14px;margin-bottom:12px">Chi tiết từng Hộ KD ('+list.length+' HKD)</div>';
+
+  list.forEach(([uid,d])=>{
+    const u=users.find(i=>i.id===uid);
+    const profit=d.rev-(d.exp+d.invIn);
+    const pct=totalRev>0?Math.round(d.rev/totalRev*100):0;
+    h+='<div style="padding:10px 0;border-bottom:1px solid var(--g2)">';
+    // Header
+    h+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">';
+    h+='<div>';
+    h+='<div style="font-weight:700;font-size:13px">'+d.ph+(d.name?' · '+d.name:'')+'</div>';
+    h+='<div style="font-size:10px;color:var(--t3)">'+(d.lastDate?'HĐ cuối: '+_fd(d.lastDate):'')+'  '+d.cnt+' GD</div>';
+    h+='</div>';
+    h+='<button onclick="_adminDetail=\''+uid+'\';go(\'ausers\')" style="font-size:10px;color:var(--p);padding:3px 8px;border-radius:6px;background:var(--pl)">Chi tiết →</button>';
+    h+='</div>';
+    // Progress bar DT
+    h+='<div style="display:flex;gap:8px;font-size:11px;margin-bottom:4px">';
+    h+='<span style="color:var(--g);font-weight:700;width:80px">DT: '+_fv(d.rev)+'</span>';
+    h+='<div style="flex:1;height:6px;background:var(--g2);border-radius:3px;margin-top:4px"><div style="height:6px;background:var(--g);border-radius:3px;width:'+pct+'%"></div></div>';
+    h+='<span style="color:var(--t3);width:28px">'+pct+'%</span>';
+    h+='</div>';
+    // CP và LN
+    h+='<div style="display:flex;gap:12px;font-size:11px">';
+    h+='<span>CP: <b style="color:var(--r)">'+_fv(d.exp+d.invIn)+'</b></span>';
+    h+='<span>LN: <b style="color:'+(profit>=0?'var(--g)':'var(--r)')+'">'+_fv(profit)+'</b></span>';
+    if(d.taxPaid)h+='<span>Thuế đã nộp: <b style="color:var(--v)">'+_fv(d.taxPaid)+'</b></span>';
+    h+='</div>';
+    h+='</div>';
+  });
+
+  h+='</div>';
+  return h;
+}
+
+
 
 function renderAdminSupport(){const msgs=JSON.parse(localStorage.getItem('tt152_support')||'[]');msgs.forEach(m=>{if(m.from==='user')m.read=true});syncSet('tt152_support',msgs,'support');const byU={};msgs.forEach(m=>{if(!byU[m.userId])byU[m.userId]={ph:m.phone||'?',msgs:[]};byU[m.userId].msgs.push(m)});return'<div style="font-size:16px;font-weight:700;margin-bottom:12px">💬 Hỗ trợ</div>'+(Object.keys(byU).length?Object.entries(byU).map(([uid,d])=>'<div class="card"><div style="font-weight:600;margin-bottom:8px">'+d.ph+'</div>'+d.msgs.slice(0,8).map(m=>'<div style="padding:4px 0;border-bottom:1px solid var(--g2);font-size:12px"><b style="color:'+(m.from==='admin'?'var(--p)':'var(--t1)')+'">'+(m.from==='admin'?'🛡️':'👤')+'</b> '+m.msg+'<div style="font-size:10px;color:var(--t3)">'+_fd(m.time)+'</div></div>').join('')+'<div style="display:flex;gap:6px;margin-top:8px"><input id="reply_'+uid+'" placeholder="Trả lời..." style="flex:1;padding:8px;border:1px solid var(--bd);border-radius:6px;font-size:12px"><button onclick="adminReply(\''+uid+'\')" style="padding:8px 12px;background:var(--p);color:#fff;border-radius:6px;font-size:12px;font-weight:600">Gửi</button></div></div>').join(''):'<div style="text-align:center;padding:40px;color:var(--t3)">Chưa có</div>')}
 
